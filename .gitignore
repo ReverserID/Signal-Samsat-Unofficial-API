@@ -8,3 +8,4 @@ dist
 out/
 apk/*.apk
 apk/libs/*.so
+/_pajak_vm.kt

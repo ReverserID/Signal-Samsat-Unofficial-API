@@ -198,12 +198,48 @@ export class SignalClient {
         return this.call<T>(FN.DETAIL_VEHICLE, { vehicle_id });
     }
 
-    checkTax<T = unknown>(plate: string, extra: Record<string, unknown> = {}) {
-        return this.call<T>(FN.CHECK_TAX, { plate, platform: this.platform, ...extra });
+    /**
+     * Logged-in cek pajak. Uses a vehicle already attached to the account.
+     * Source: `PajakViewModel` -> `CheckVehicle(vehicle_id)` DTO.
+     *
+     * @param vehicle_id   from {@link getVehicles} response (`vehicle_id` field)
+     */
+    checkTax<T = unknown>(vehicle_id: number | string) {
+        return this.call<T>(FN.CHECK_TAX, { vehicle_id });
     }
 
-    checkTaxNonLogin<T = unknown>(plate: string, extra: Record<string, unknown> = {}) {
-        return this.call<T>(FN.CHECK_TAX_NON_LOGIN, { plate, ...extra });
+    /**
+     * Anonymous cek pajak (no login, no email/phone). Returns tax amount due.
+     * Source: `PajakViewModel` -> mapOf with exactly these 5 keys.
+     */
+    cekTax<T = unknown>(args: {
+        area_code: string;
+        tnkb_no: string;
+        serial_back_code: string;
+        vehicle_chassis_no: string;
+        nik: string;
+    }) {
+        return this.call<T>(FN.CHECK_TAX_NON_LOGIN, args);
+    }
+
+    /** Back-compat alias matching the old name. */
+    checkTaxNonLogin = this.cekTax;
+
+    /**
+     * Lightest-touch plate check. No NIK, no email, no phone, no login.
+     * Returns owner/tax info for a vehicle given only its plate + last-5
+     * chassis digits.
+     *
+     * Source: `CekRanmorViewModel.checkRanmor()` — payload is exactly:
+     *   { area_code, tnkb_no, serial_back_code, vehicle_chassis_no }
+     */
+    cekRanmor<T = unknown>(args: {
+        area_code: string;
+        tnkb_no: string;
+        serial_back_code: string;
+        vehicle_chassis_no: string;
+    }) {
+        return this.call<T>(FN.CHECK_RANMOR, args);
     }
 
     /**

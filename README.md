@@ -29,12 +29,25 @@ This is a research artifact. Use it on your own account, your own data, your own
 
 ```bash
 npm install
-npm run verify          # decrypt a captured response — sanity check
+npm run verify          # round-trip sanity check (synthetic data)
 ```
 
 ```ts
 import { SignalClient } from '@reverserid/signal-client';
 
+const c = new SignalClient();
+
+// no login needed
+const pajak = await c.cekTax({
+    area_code: 'B', tnkb_no: '1234', serial_back_code: 'ABC',
+    vehicle_chassis_no: 'XXXXX',          // last 5 digits
+    nik: '32xxxxxxxxxxxxxx',
+});
+console.log(pajak.data);
+```
+
+```ts
+// with JWT (from examples/login.ts)
 const c = new SignalClient({ token: process.env.SIGNAL_JWT });
 
 const me       = await c.getProfile();
@@ -42,7 +55,31 @@ const vehicles = await c.getVehicles();
 const tax      = await c.digitalTax(vehicles.data[0].vehicle_id);
 const img      = await c.imageTax(tax.data[0].tax_history_id);
 
-console.log(img.data.digital_tax_img);  // signed S3 URL, ~6h TTL
+console.log(img.data.digital_tax_img);    // signed S3 URL, ~6h TTL
+```
+
+---
+
+## Cek pajak — three tiers
+
+Pick the lightest one that has what you need.
+
+| Helper                      | `function`            | Login | Required fields                                                            | Returns                |
+| --------------------------- | --------------------- | :---: | -------------------------------------------------------------------------- | ---------------------- |
+| `c.cekRanmor(...)`          | `checkranmor`         |   no  | plate + chassis-last5                                                      | owner + vehicle info   |
+| `c.cekTax(...)`             | `cektax`              |   no  | plate + chassis-last5 + **NIK**                                            | tax amount due         |
+| `c.checkTax(vehicle_id)`    | `check-tax`           |  yes  | `vehicle_id` (from `getVehicles`)                                          | tax amount due         |
+| `c.submissionCekTax(...)`   | `submission/cektax`   |   no  | plate + chassis-last5 + NIK + **email + phone** (creates pengajuan record) | tax + submission token |
+
+```ts
+// no login, plate only (ranmor / vehicle info)
+await c.cekRanmor({ area_code, tnkb_no, serial_back_code, vehicle_chassis_no });
+
+// no login, plate + NIK (tax amount due) — most people want this
+await c.cekTax({ area_code, tnkb_no, serial_back_code, vehicle_chassis_no, nik });
+
+// logged in, by saved vehicle
+await c.checkTax(vehicle_id);
 ```
 
 ---
@@ -99,16 +136,25 @@ The IV is 16 random bytes per call. `tag` is always `""` (CBC, no AEAD).
 ## Examples
 
 ```bash
-# cek pajak (no login required, needs NIK + last-5 chassis)
+# cek pajak — anonymous, needs NIK (returns tax amount due)
+npx tsx examples/cekpajak.ts "B XXXX XXX" XXXXX 32xxxxxxxxxxxxxx
+
+# cek pajak — logged in, by saved vehicle_id
+npx tsx examples/cekpajak.ts <vehicle_id>
+
+# cek ranmor — plate-only vehicle lookup (no NIK, no login)
+npx tsx examples/cekranmor.ts "B XXXX XXX" XXXXX
+
+# submission/cektax — pengajuan flow (NIK + email + phone)
 npx tsx examples/cektax.ts "B XXXX XXX" XXXXX 32xxxxxxxxxxxxxx you@mail.com 08xxxxxxxxxx
 
 # login + persist JWT to .signal-token
 npx tsx examples/login.ts 628xxxxxxxxxx <password>
 
-# e-pengesahan (digital tax receipt) — uses .signal-token automatically
-npx tsx examples/epengesahan.ts                       # first vehicle, latest year
-npx tsx examples/epengesahan.ts <vehicle_id> all      # every year
-DOWNLOAD=1 npx tsx examples/epengesahan.ts <vid> all  # save jpegs to ./out/
+# e-pengesahan (digital tax receipt) — uses .signal-token
+npx tsx examples/epengesahan.ts                            # first vehicle, latest year
+npx tsx examples/epengesahan.ts <vehicle_id> all           # every year
+DOWNLOAD=1 npx tsx examples/epengesahan.ts <vid> all       # save jpegs to ./out/
 ```
 
 `DEBUG=1` on any example prints the plaintext envelope going out and coming back.
@@ -126,9 +172,9 @@ src/
   client.ts      SignalClient  — auth -> middle -> decrypt -> parse
   plate.ts       parsePlate("B XXXX XXX")  +  chassisLast5
   index.ts       public surface
-examples/        runnable scripts (login, cektax, epengesahan, init)
-scripts/verify.ts   decrypts an embedded production sample as a sanity test
-apk/             pulled base.apk + splits + extracted libEncEngine.so
+examples/        cekpajak, cekranmor, cektax, login, epengesahan, init
+scripts/verify.ts   round-trip sanity test (synthetic, no PII)
+apk/             pulled base.apk + splits + extracted libEncEngine.so  (gitignored)
 frida/           Frida 17 script to re-dump native secrets on key rotation
 ```
 
